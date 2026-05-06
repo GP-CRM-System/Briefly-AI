@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CRM Intelligence Workspace</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            /* Microsoft Fluent UI Color Palette */
+            --bg: #FAF9F8;
+            --surface: #FFFFFF;
+            --surface-hover: #F3F2F1;
+            --surface-active: #EDEBE9;
+            --text-primary: #201F1E;
+            --text-secondary: #605E5C;
+            --text-disabled: #A19F9D;
+            
+            --brand: #0078D4;
+            --brand-hover: #106EBE;
+            --brand-active: #005A9E;
+            
+            --border: #EDEBE9;
+            --border-strong: #C8C6C4;
+            
+            --success-bg: #DFF6DD;
+            --success-text: #107C10;
+            --warning-bg: #FFF4CE;
+            --warning-text: #975C00;
+            --danger-bg: #FDE7E9;
+            --danger-text: #A4262C;
+            
+            /* Typography & Spacing */
+            --font-family: 'Segoe UI', 'Segoe UI Web (West European)', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+            --radius: 4px;
+            --shadow: 0 1.6px 3.6px 0 rgba(0,0,0,0.132), 0 0.3px 0.9px 0 rgba(0,0,0,0.108);
+            --shadow-hover: 0 3.2px 7.2px 0 rgba(0,0,0,0.132), 0 0.6px 1.8px 0 rgba(0,0,0,0.108);
+        }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: var(--font-family); }
+        body { background: var(--bg); color: var(--text-primary); min-height: 100vh; font-size: 14px; overflow-y: hidden; } 
+        
+        /* Brand Top Bar */
+        .brand-bar { height: 3px; background: var(--brand); width: 100%; position: fixed; top: 0; z-index: 101; }
+        
+        /* Navbar */
+        .navbar {
+            background: var(--surface);
+            padding: 0 24px;
+            height: 48px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 3px;
+            z-index: 100;
+        }
+        .logo { font-size: 16px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 8px; }
+        .logo-icon { color: var(--brand); font-size: 18px; line-height: 1; }
+        
+        /* Fluent Pivot Navigation */
+        .nav-tabs { display: flex; gap: 2px; height: 100%; }
+        .nav-tab {
+            padding: 0 12px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-weight: 400;
+            cursor: pointer;
+            position: relative;
+            display: flex;
+            align-items: center;
+            transition: color 0.1s;
+        }
+        .nav-tab:hover { color: var(--text-primary); background: var(--surface-hover); }
+        .nav-tab.active { color: var(--text-primary); font-weight: 600; }
+        .nav-tab.active::after {
+            content: ''; position: absolute; bottom: 0; left: 8px; right: 8px;
+            height: 2px; background: var(--brand); border-radius: 2px 2px 0 0;
+        }
+        
+        .container { padding: 24px; max-width: 1600px; margin: 0 auto; height: calc(100vh - 51px); display: flex; flex-direction: column; }
+        
+        .section { display: none; animation: fadeIn 0.2s ease-in-out; height: 100%; }
+        .section.active { display: flex; flex-direction: column; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        
+        .page-header { margin-bottom: 20px; flex-shrink: 0; }
+        .page-title { font-size: 24px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+        .page-subtitle { font-size: 14px; color: var(--text-secondary); }
+        
+        /* =========================================
+           CATALOG THREE-PANE CASCADING LAYOUT
+           ========================================= */
+        .catalog-layout {
+            display: flex;
+            gap: 16px;
+            flex-grow: 1;
+            height: 0; 
+        }
+        
+        .list-pane {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        
+        .category-pane { width: 240px; flex-shrink: 0; }
+        .item-pane { width: 280px; flex-shrink: 0; }
+        
+        .pane-header {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border);
+            font-weight: 600;
+            background: var(--surface-hover);
+            flex-shrink: 0;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-secondary);
+        }
+        
+        .pane-content { overflow-y: auto; flex-grow: 1; }
+        
+        .list-row {
+            padding: 10px 16px;
+            cursor: pointer;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: background 0.1s;
+        }
+        .list-row:last-child { border-bottom: none; }
+        .list-row:hover { background: var(--surface-hover); }
+        .list-row.selected { 
+            background: #E3F2FD; 
+            border-left: 3px solid var(--brand); 
+            padding-left: 13px; 
+        }
+        
+        .cat-name { font-size: 14px; color: var(--text-primary); font-weight: 500; }
+        .list-row.selected .cat-name { color: var(--brand); font-weight: 600; }
+        .cat-count { font-size: 11px; color: var(--text-secondary); background: var(--border); padding: 2px 8px; border-radius: 12px; }
+        
+        .item-id { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+        .list-row.selected .item-id { color: var(--brand); }
+        .item-price { font-size: 12px; color: var(--text-secondary); }
+        
+        /* Detail Workspace */
+        .catalog-main {
+            flex-grow: 1;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            overflow-y: auto;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        /* AI Detail Content */
+        .seed-card {
+            background: var(--surface-hover);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius);
+            padding: 20px;
+            margin-bottom: 24px;
+        }
+        .seed-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+        .seed-title { font-size: 20px; font-weight: 600; color: var(--brand); }
+        .seed-price { font-size: 20px; font-weight: 600; color: var(--text-primary); }
+        .seed-meta { display: flex; gap: 16px; color: var(--text-secondary); font-size: 13px; }
+        
+        .sim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+        .sim-card {
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 16px;
+            background: var(--surface);
+            transition: box-shadow 0.2s;
+        }
+        .sim-card:hover { box-shadow: var(--shadow); }
+        .sim-header { display: flex; justify-content: space-between; margin-bottom: 8px; }
+        .sim-title { font-weight: 600; font-size: 14px; color: var(--text-primary); }
+        .sim-score-badge { 
+            background: var(--success-bg); color: var(--success-text); 
+            padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; 
+        }
+        .sim-bar-bg { background: var(--border); height: 4px; border-radius: 2px; margin-top: 12px; overflow: hidden; }
+        .sim-bar-fill { background: var(--brand); height: 100%; transition: width 0.5s ease; }
+        
+        /* =========================================
+           CUSTOMER 360 & GENERAL UI
+           ========================================= */
+        .grid { display: grid; gap: 20px; }
+        .grid-3 { grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); }
+        
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            box-shadow: var(--shadow);
+        }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+        .card-title { font-size: 16px; font-weight: 600; color: var(--text-primary); }
+        
+        .ms-select {
+            padding: 6px 32px 6px 12px;
+            border: 1px solid var(--text-secondary);
+            border-radius: var(--radius);
+            background: var(--surface);
+            color: var(--text-primary);
+            font-size: 14px;
+            min-width: 250px;
+            cursor: pointer;
+            appearance: none;
+            background-image: url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23605E5C%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E");
+            background-repeat: no-repeat;
+            background-position: right 12px top 50%;
+            background-size: 10px auto;
+        }
+        .ms-select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+        
+        .status-banner {
+            display: flex; flex-direction: column; gap: 4px; padding: 12px 16px;
+            border-radius: var(--radius); border-left: 4px solid transparent;
+        }
+        .status-stable { background: var(--success-bg); border-left-color: var(--success-text); }
+        .status-low { background: var(--warning-bg); border-left-color: var(--warning-text); }
+        .status-high { background: var(--danger-bg); border-left-color: var(--danger-text); }
+        .status-title { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+        .status-desc { font-size: 12px; color: var(--text-secondary); margin-left: 24px; }
+        
+        .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 8px; }
+        .stat-box { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-hover); }
+        .stat-value { font-size: 20px; font-weight: 600; color: var(--text-primary); }
+        .stat-label { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+        
+        .table-container { flex-grow: 1; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+        .ms-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .ms-table th {
+            text-align: left; padding: 10px 12px; color: var(--text-secondary);
+            font-weight: 600; border-bottom: 2px solid var(--border-strong);
+            background: var(--surface); position: sticky; top: 0; z-index: 10;
+        }
+        .ms-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text-primary); }
+        .ms-table tr:hover td { background: var(--surface-hover); }
+        
+        .pill {
+            display: inline-block; padding: 2px 8px; border-radius: 12px;
+            font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .pill-view { background: #EDEBE9; color: #605E5C; }
+        .pill-cart { background: #FFF4CE; color: #975C00; }
+        .pill-purchase { background: #DFF6DD; color: #107C10; }
+        
+        .chart-container { position: relative; height: 220px; margin-top: 16px; }
+        .segment-legend { display: flex; gap: 16px; margin-top: 16px; flex-wrap: wrap; }
+        .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+        .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+        
+        .empty-state {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100%; text-align: center; padding: 40px; color: var(--text-secondary);
+        }
+        .empty-icon { font-size: 48px; color: var(--border-strong); margin-bottom: 16px; }
+        .empty-text { font-size: 18px; font-weight: 600; color: var(--text-primary); }
+        .empty-subtext { font-size: 14px; margin-top: 8px; max-width: 400px; }
+        
+        /* Scrollbars */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--text-disabled); }
+    </style>
+</head>
+<body>
+    <div class="brand-bar"></div>
+    <div class="navbar">
+        <div class="logo"><span class="logo-icon">■</span> CRM Intelligence Workspace</div>
+        <div class="nav-tabs">
+            <button class="nav-tab active" onclick="showSection('catalog', this)">Catalog Monitor</button>
+            <button class="nav-tab" onclick="showSection('customer', this)">Customer 360</button>
+        </div>
+    </div>
+    
+    <div class="container">
+        <!-- ========================================== -->
+        <!-- CATALOG SECTION (Three-Pane Cascading View)-->
+        <!-- ========================================== -->
+        <div id="catalog-section" class="section active">
+            <div class="page-header">
+                <h1 class="page-title">Product Catalog Intelligence</h1>
+                <p class="page-subtitle">Navigate categories and items to analyze AI-driven cross-sell correlations.</p>
+            </div>
+            
+            <div class="catalog-layout">
+                <!-- Column 1: Categories -->
+                <div class="list-pane category-pane">
+                    <div class="pane-header">Categories</div>
+                    <div class="pane-content" id="categoryList"></div>
+                </div>
+                
+                <!-- Column 2: Items -->
+                <div class="list-pane item-pane">
+                    <div class="pane-header">Items</div>
+                    <div class="pane-content" id="itemList">
+                        <div style="padding: 16px; color: var(--text-secondary); font-size: 13px; text-align: center;">
+                            Select a category to view items
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Column 3: Detail Workspace -->
+                <div class="catalog-main">
+                    <div id="catalogEmpty" class="empty-state">
+                        <div class="empty-icon">📦</div>
+                        <div class="empty-text">No Product Selected</div>
+                        <div class="empty-subtext">Select an item from the list to view its AI cross-sell correlations and metadata.</div>
+                    </div>
+                    
+                    <div id="catalogDetail" style="display: none;">
+                        <div style="font-weight: 600; color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;">Selected Product</div>
+                        <div id="seedItem" class="seed-card"></div>
+                        
+                        <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 16px;">
+                            <div>
+                                <div style="font-size: 16px; font-weight: 600; color: var(--text-primary);">Correlated Cross-Sell Recommendations</div>
+                                <div style="font-size: 13px; color: var(--text-secondary); margin-top: 2px;">Items frequently bought or viewed together based on Item-Based Collaborative Filtering.</div>
+                            </div>
+                        </div>
+                        
+                        <div id="similarList" class="sim-grid"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- ========================================== -->
+        <!-- CUSTOMER SECTION                           -->
+        <!-- ========================================== -->
+        <div id="customer-section" class="section">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; flex-shrink: 0;">
+                <div class="page-header" style="margin-bottom: 0;">
+                    <h1 class="page-title">Customer 360° View</h1>
+                    <p class="page-subtitle">Analyze individual customer behavior, churn risk, and historical interactions.</p>
+                </div>
+                <select class="ms-select" id="customerSelect" onchange="loadCustomer()">
+                    <option value="">Select Customer ID...</option>
+                </select>
+            </div>
+            
+            <div id="customerContent" style="display: none; flex-direction: column; flex-grow: 1; height: 0;">
+                <div class="grid grid-3" style="flex-shrink: 0;">
+                    <!-- Churn Card -->
+                    <div class="card">
+                        <div class="card-header"><span class="card-title">Predictive Churn Analysis</span></div>
+                        <div id="churnContent"></div>
+                    </div>
+                    
+                    <!-- Segment Card -->
+                    <div class="card">
+                        <div class="card-header"><span class="card-title">Behavioral Segmentation</span></div>
+                        <div id="segmentContent"></div>
+                        <div class="chart-container"><canvas id="segmentChart"></canvas></div>
+                        <div class="segment-legend" id="segmentLegend"></div>
+                    </div>
+                    
+                    <!-- Stats Card -->
+                    <div class="card">
+                        <div class="card-header"><span class="card-title">Engagement Metrics</span></div>
+                        <div id="statsContent"></div>
+                    </div>
+                </div>
+                
+                <div class="card" style="margin-top: 20px; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;">
+                    <div class="card-header" style="flex-shrink: 0;"><span class="card-title">Interaction History Timeline</span></div>
+                    <div class="table-container">
+                        <table class="ms-table">
+                            <thead>
+                                <tr>
+                                    <th>Item ID</th><th>Category</th><th>Brand</th><th>Price</th>
+                                    <th>Interaction</th><th style="text-align: center;">Rating</th><th>Device</th><th>Timestamp</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyTable"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="customerEmpty" class="empty-state card" style="height: 100%;">
+                <div class="empty-icon">👤</div>
+                <div class="empty-text">No Customer Selected</div>
+                <div class="empty-subtext">Please choose a customer from the dropdown menu to view their complete profile, predictive metrics, and history.</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Data injected securely to avoid IDE linter errors -->
+    <script id="catalog-data" type="application/json">{{ catalog_json }}</script>
+    <script id="customers-data" type="application/json">{{ customers_json }}</script>
+    <script id="threshold-data" type="application/json">{{ training_threshold }}</script>
+
+    <script>
+        // Parse injected JSON securely
+        const catalogData = JSON.parse(document.getElementById('catalog-data').textContent);
+        const customers = JSON.parse(document.getElementById('customers-data').textContent);
+        const trainingThreshold = parseFloat(document.getElementById('threshold-data').textContent);
+        let segmentChartInstance = null;
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            initCatalog();
+            const select = document.getElementById('customerSelect');
+            customers.forEach(c => {
+                const opt = document.createElement('option');
+                opt.value = c; opt.textContent = c;
+                select.appendChild(opt);
+            });
+        });
+        
+        function showSection(name, btn) {
+            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+            document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+            document.getElementById(name + '-section').classList.add('active');
+            btn.classList.add('active');
+        }
+        
+        // ==================== CATALOG CASCADING VIEW ====================
+        function initCatalog() {
+            const catContainer = document.getElementById('categoryList');
+            const categories = Object.keys(catalogData).sort();
+            
+            catContainer.innerHTML = categories.map(cat => `
+                <div class="list-row category-row" onclick="selectCategory('${cat}', event)">
+                    <span class="cat-name">${cat}</span>
+                    <span class="cat-count">${catalogData[cat].length}</span>
+                </div>
+            `).join('');
+            
+            // Auto-select the first category to populate the Items list
+            if (categories.length > 0) {
+                const firstRow = catContainer.querySelector('.category-row');
+                firstRow.click();
+            }
+        }
+        
+        function selectCategory(cat, event) {
+            document.querySelectorAll('.category-row').forEach(r => r.classList.remove('selected'));
+            if (event) {
+                event.currentTarget.classList.add('selected');
+            }
+            
+            const itemsContainer = document.getElementById('itemList');
+            const items = catalogData[cat];
+            
+            itemsContainer.innerHTML = items.map(item => `
+                <div class="list-row item-row" onclick="selectItem('${item.item_id}', event)">
+                    <span class="item-id">${item.item_id}</span>
+                    <span class="item-price">$${item.price.toFixed(2)}</span>
+                </div>
+            `).join('');
+            
+            document.getElementById('catalogDetail').style.display = 'none';
+            document.getElementById('catalogEmpty').style.display = 'flex';
+        }
+        
+        async function selectItem(itemId, event) {
+            document.querySelectorAll('.item-row').forEach(r => r.classList.remove('selected'));
+            if (event) {
+                event.currentTarget.classList.add('selected');
+            }
+            
+            document.getElementById('catalogEmpty').style.display = 'none';
+            document.getElementById('catalogDetail').style.display = 'block';
+            
+            const res = await fetch(`/api/item/${itemId}/similar`);
+            const data = await res.json();
+            const seed = data.seed;
+            
+            document.getElementById('seedItem').innerHTML = `
+                <div class="seed-header">
+                    <div class="seed-title">${seed.item_id}</div>
+                    <div class="seed-price">$${seed.price.toFixed(2)}</div>
+                </div>
+                <div class="seed-meta">
+                    <div><strong>Brand:</strong> ${seed.brand}</div>
+                    <div><strong>Category:</strong> ${seed.item_category}</div>
+                    <div><strong>Tags:</strong> ${seed.tags}</div>
+                </div>
+            `;
+            
+            if (data.similar.length === 0) {
+                document.getElementById('similarList').innerHTML = `<div style="color: var(--text-secondary); padding: 20px 0;">No significant correlations found for this item yet.</div>`;
+                return;
+            }
+            
+            document.getElementById('similarList').innerHTML = data.similar.map(s => `
+                <div class="sim-card">
+                    <div class="sim-header">
+                        <span class="sim-title">${s.item_id}</span>
+                        <span class="sim-score-badge">${(s.similarity * 100).toFixed(1)}% Match</span>
+                    </div>
+                    <div style="color: var(--text-secondary); font-size: 12px; margin-bottom: 4px;">
+                        ${s.brand} &bull; ${s.item_category}
+                    </div>
+                    <div style="font-weight: 600; color: var(--text-primary); font-size: 13px;">$${s.price.toFixed(2)}</div>
+                    <div class="sim-bar-bg">
+                        <div class="sim-bar-fill" style="width: ${s.similarity * 100}%"></div>
+                    </div>
+                </div>
+            `).join('');
+        }
+        
+        // ==================== CUSTOMER 360 ====================
+        async function loadCustomer() {
+            const cid = document.getElementById('customerSelect').value;
+            if (!cid) {
+                document.getElementById('customerContent').style.display = 'none';
+                document.getElementById('customerEmpty').style.display = 'flex';
+                return;
+            }
+            
+            document.getElementById('customerContent').style.display = 'flex';
+            document.getElementById('customerEmpty').style.display = 'none';
+            
+            const res = await fetch(`/api/customer/${cid}`);
+            const data = await res.json();
+            
+            const prob = data.churn_probability;
+            const thresh = data.training_threshold;
+            let churnHtml = '';
+            
+            if (prob < thresh) {
+                churnHtml = `
+                <div class="status-banner status-stable">
+                    <div class="status-title">✔️ Stable Account</div>
+                    <div class="status-desc">Probability: ${(prob*100).toFixed(1)}% (Below ${ (thresh*100).toFixed(1) }% threshold)</div>
+                </div>`;
+            } else if (prob < 0.80) {
+                churnHtml = `
+                <div class="status-banner status-low">
+                    <div class="status-title">⚠️ At Risk (Monitor)</div>
+                    <div class="status-desc">Probability: ${(prob*100).toFixed(1)}%</div>
+                </div>`;
+            } else {
+                churnHtml = `
+                <div class="status-banner status-high">
+                    <div class="status-title">❌ High Churn Risk</div>
+                    <div class="status-desc">Probability: ${(prob*100).toFixed(1)}%. Immediate action required.</div>
+                </div>`;
+            }
+            document.getElementById('churnContent').innerHTML = churnHtml;
+            
+            const seg = data.segment;
+            const colors = ['#118DFF', '#E66C37', '#12239E'];
+            const bgColors = ['rgba(17, 141, 255, 0.1)', 'rgba(230, 108, 55, 0.1)', 'rgba(18, 35, 158, 0.1)'];
+            const segNames = ['Cluster 0: Browsers', 'Cluster 1: Bargain/Casual', 'Cluster 2: Premium Loyal'];
+            
+            document.getElementById('segmentContent').innerHTML = `
+                <div style="font-size: 20px; font-weight: 600; color: var(--text-primary);">Assigned: ${segNames[seg.segment]}</div>
+                <div style="color: var(--text-secondary); font-size: 13px; margin-top: 4px;">K-Means Vector Proximity Analysis</div>
+            `;
+            
+            const ctx = document.getElementById('segmentChart').getContext('2d');
+            if (segmentChartInstance) segmentChartInstance.destroy();
+            
+            segmentChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: ['Cluster 0', 'Cluster 1', 'Cluster 2'],
+                    datasets: [{
+                        label: 'Euclidean Distance',
+                        data: [seg.dist_0, seg.dist_1, seg.dist_2],
+                        backgroundColor: [
+                            seg.segment === 0 ? colors[0] : bgColors[0],
+                            seg.segment === 1 ? colors[1] : bgColors[1],
+                            seg.segment === 2 ? colors[2] : bgColors[2]
+                        ],
+                        borderColor: colors,
+                        borderWidth: 1,
+                        borderRadius: 2,
+                        barThickness: 30
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { color: '#605E5C', font: { size: 11 } } },
+                        x: { grid: { display: false }, ticks: { color: '#605E5C', font: { size: 12 } } }
+                    }
+                }
+            });
+            
+            document.getElementById('segmentLegend').innerHTML = colors.map((c, i) => `
+                <div class="legend-item"><div class="legend-dot" style="background: ${c};"></div><span>${segNames[i]}</span></div>
+            `).join('');
+            
+            // --- NEW RATING DISPLAY LOGIC ---
+            const s = data.stats;
+            const displayAvgRating = s.avg_rating > 0 ? s.avg_rating.toFixed(1) : "N/A"; 
+            
+            document.getElementById('statsContent').innerHTML = `
+                <div class="stat-grid">
+                    <div class="stat-box"><div class="stat-value">${s.total}</div><div class="stat-label">Total Events</div></div>
+                    <div class="stat-box"><div class="stat-value">${s.views}</div><div class="stat-label">Views</div></div>
+                    <div class="stat-box"><div class="stat-value">${s.carts}</div><div class="stat-label">Add to Cart</div></div>
+                    <div class="stat-box"><div class="stat-value">${s.purchases}</div><div class="stat-label">Purchases</div></div>
+                    <div class="stat-box"><div class="stat-value">$${s.total_spent.toFixed(2)}</div><div class="stat-label">Lifetime Value</div></div>
+                    <div class="stat-box"><div class="stat-value">${displayAvgRating}</div><div class="stat-label">Avg Rating</div></div>
+                </div>
+            `;
+            
+            document.getElementById('historyTable').innerHTML = data.history.map(h => {
+                const cls = h.type === 'purchase' ? 'pill-purchase' : h.type === 'add_to_cart' ? 'pill-cart' : 'pill-view';
+                const formattedType = h.type.replace(/_/g, ' ');
+                
+                // Display a neat dash if no rating was given for this interaction
+                const displayRating = h.rating !== null ? h.rating.toFixed(1) : '<span style="color: var(--text-disabled);">-</span>';
+                
+                return `<tr>
+                    <td><strong style="color: var(--brand);">${h.item_id}</strong></td>
+                    <td>${h.category}</td><td>${h.brand}</td><td>$${h.price.toFixed(2)}</td>
+                    <td><span class="pill ${cls}">${formattedType}</span></td>
+                    <td style="text-align: center;">${displayRating}</td>
+                    <td>${h.device}</td><td style="color: var(--text-secondary); font-size: 12px;">${h.time}</td>
+                </tr>`;
+            }).join('');
+            // --------------------------------
+        }
+    </script>
+</body>
+</html>

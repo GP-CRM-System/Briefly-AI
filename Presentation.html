@@ -1,0 +1,1421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Three Models Deep Dive — Churn · Segmentation · IBCF</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --bg-elevated: #12121a;
+            --bg-card: #16161f;
+            --fg: #e8e6e3;
+            --fg-muted: #8a8a9a;
+            --accent-churn: #ff6b4a;
+            --accent-seg: #00d4aa;
+            --accent-ibcf: #f0c040;
+            --border: #2a2a3a;
+            --border-light: #3a3a4a;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        html {
+            scroll-behavior: smooth;
+            scrollbar-width: thin;
+            scrollbar-color: var(--border-light) var(--bg);
+        }
+
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            overflow-x: hidden;
+            line-height: 1.6;
+        }
+
+        code, .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Background atmosphere */
+        .bg-grid {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+            background-size: 60px 60px;
+            pointer-events: none;
+        }
+
+        .bg-glow {
+            position: fixed;
+            width: 600px;
+            height: 600px;
+            border-radius: 50%;
+            filter: blur(150px);
+            opacity: 0.08;
+            pointer-events: none;
+            z-index: 0;
+            transition: all 1.5s ease;
+        }
+
+        .glow-1 { top: -200px; left: -100px; background: var(--accent-churn); }
+        .glow-2 { bottom: -200px; right: -100px; background: var(--accent-seg); }
+        .glow-3 { top: 40%; left: 50%; transform: translateX(-50%); background: var(--accent-ibcf); opacity: 0.04; }
+
+        /* Slide system */
+        .slide {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            z-index: 1;
+            padding: 2rem;
+        }
+
+        .slide-inner {
+            max-width: 1100px;
+            width: 100%;
+        }
+
+        /* Nav dots */
+        .nav-dots {
+            position: fixed;
+            right: 1.5rem;
+            top: 50%;
+            transform: translateY(-50%);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .nav-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            border: 2px solid var(--border-light);
+            background: transparent;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .nav-dot.active {
+            transform: scale(1.4);
+        }
+
+        .nav-dot[data-section="hero"].active { border-color: var(--fg); background: var(--fg); }
+        .nav-dot[data-section="churn"].active { border-color: var(--accent-churn); background: var(--accent-churn); }
+        .nav-dot[data-section="seg"].active { border-color: var(--accent-seg); background: var(--accent-seg); }
+        .nav-dot[data-section="ibcf"].active { border-color: var(--accent-ibcf); background: var(--accent-ibcf); }
+        .nav-dot[data-section="compare"].active { border-color: var(--fg); background: var(--fg); }
+
+        .nav-dot::after {
+            content: attr(data-label);
+            position: absolute;
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 11px;
+            color: var(--fg-muted);
+            white-space: nowrap;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+        }
+
+        .nav-dot:hover::after { opacity: 1; }
+
+        /* Card styling */
+        .model-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            overflow: hidden;
+            transition: transform 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease;
+        }
+
+        .model-card:hover {
+            transform: translateY(-4px);
+        }
+
+        .model-card.churn:hover { border-color: var(--accent-churn); box-shadow: 0 8px 40px rgba(255,107,74,0.08); }
+        .model-card.seg:hover { border-color: var(--accent-seg); box-shadow: 0 8px 40px rgba(0,212,170,0.08); }
+        .model-card.ibcf:hover { border-color: var(--accent-ibcf); box-shadow: 0 8px 40px rgba(240,192,64,0.08); }
+
+        .card-header {
+            padding: 1.5rem 2rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .card-body {
+            padding: 2rem;
+        }
+
+        /* Tag/badge */
+        .tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 100px;
+            font-size: 12px;
+            font-weight: 500;
+            letter-spacing: 0.03em;
+        }
+
+        .tag-churn { background: rgba(255,107,74,0.12); color: var(--accent-churn); }
+        .tag-seg { background: rgba(0,212,170,0.12); color: var(--accent-seg); }
+        .tag-ibcf { background: rgba(240,192,64,0.12); color: var(--accent-ibcf); }
+
+        /* Column pills */
+        .col-pill {
+            display: inline-block;
+            padding: 6px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-family: 'JetBrains Mono', monospace;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            color: var(--fg);
+            transition: all 0.2s;
+        }
+
+        .col-pill:hover {
+            border-color: var(--border-light);
+            background: var(--bg-card);
+        }
+
+        .col-pill.engineered {
+            border-style: dashed;
+            opacity: 0.7;
+        }
+
+        .col-pill.engineered::before {
+            content: '+ ';
+            font-weight: 700;
+        }
+
+        .col-pill.dropped {
+            text-decoration: line-through;
+            opacity: 0.35;
+        }
+
+        /* Importance list */
+        .importance-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+            padding: 14px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+        }
+
+        .importance-item:last-child { border-bottom: none; }
+
+        .importance-num {
+            flex-shrink: 0;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .importance-num.churn { background: rgba(255,107,74,0.15); color: var(--accent-churn); }
+        .importance-num.seg { background: rgba(0,212,170,0.15); color: var(--accent-seg); }
+        .importance-num.ibcf { background: rgba(240,192,64,0.15); color: var(--accent-ibcf); }
+
+        /* Tech step */
+        .tech-step {
+            position: relative;
+            padding-left: 36px;
+            padding-bottom: 24px;
+        }
+
+        .tech-step:not(:last-child)::before {
+            content: '';
+            position: absolute;
+            left: 11px;
+            top: 28px;
+            bottom: 0;
+            width: 2px;
+            background: var(--border);
+        }
+
+        .tech-dot {
+            position: absolute;
+            left: 0;
+            top: 4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+        }
+
+        .tech-dot.churn { background: rgba(255,107,74,0.2); color: var(--accent-churn); border: 2px solid var(--accent-churn); }
+        .tech-dot.seg { background: rgba(0,212,170,0.2); color: var(--accent-seg); border: 2px solid var(--accent-seg); }
+        .tech-dot.ibcf { background: rgba(240,192,64,0.2); color: var(--accent-ibcf); border: 2px solid var(--accent-ibcf); }
+
+        .code-block {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 18px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            line-height: 1.7;
+            overflow-x: auto;
+            color: var(--fg-muted);
+            margin-top: 8px;
+        }
+
+        .code-block .kw { color: var(--accent-churn); }
+        .code-block .fn { color: var(--accent-seg); }
+        .code-block .str { color: var(--accent-ibcf); }
+        .code-block .num { color: #c792ea; }
+        .code-block .cmt { color: #4a4a5a; font-style: italic; }
+
+        /* Comparison table */
+        .compare-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+        }
+
+        .compare-table thead th {
+            padding: 14px 18px;
+            font-size: 13px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            background: var(--bg-elevated);
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+        }
+
+        .compare-table tbody td {
+            padding: 14px 18px;
+            font-size: 14px;
+            border-bottom: 1px solid rgba(255,255,255,0.03);
+            vertical-align: top;
+        }
+
+        .compare-table tbody tr:last-child td { border-bottom: none; }
+
+        .compare-table tbody tr:hover { background: rgba(255,255,255,0.02); }
+
+        /* Animations */
+        .fade-up {
+            opacity: 0;
+            transform: translateY(30px);
+            transition: opacity 0.7s ease, transform 0.7s ease;
+        }
+
+        .fade-up.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* Sub-tabs inside model slides */
+        .sub-tabs {
+            display: flex;
+            gap: 4px;
+            background: var(--bg);
+            border-radius: 12px;
+            padding: 4px;
+            margin-bottom: 2rem;
+            border: 1px solid var(--border);
+        }
+
+        .sub-tab {
+            flex: 1;
+            padding: 10px 16px;
+            border-radius: 10px;
+            border: none;
+            background: transparent;
+            color: var(--fg-muted);
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .sub-tab:hover { color: var(--fg); }
+
+        .sub-tab.active-churn { background: rgba(255,107,74,0.15); color: var(--accent-churn); }
+        .sub-tab.active-seg { background: rgba(0,212,170,0.15); color: var(--accent-seg); }
+        .sub-tab.active-ibcf { background: rgba(240,192,64,0.15); color: var(--accent-ibcf); }
+
+        .tab-panel {
+            display: none;
+            animation: tabFade 0.35s ease;
+        }
+
+        .tab-panel.active { display: block; }
+
+        @keyframes tabFade {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Floating particles */
+        .particle {
+            position: fixed;
+            width: 3px;
+            height: 3px;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0.25;
+        }
+
+        /* Progress bar at top */
+        .progress-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 3px;
+            z-index: 200;
+            transition: width 0.15s ease;
+        }
+
+        .progress-bar.churn-mode { background: linear-gradient(90deg, var(--accent-churn), #ff9a7a); }
+        .progress-bar.seg-mode { background: linear-gradient(90deg, var(--accent-seg), #7affd4); }
+        .progress-bar.ibcf-mode { background: linear-gradient(90deg, var(--accent-ibcf), #ffe07a); }
+        .progress-bar.neutral-mode { background: linear-gradient(90deg, var(--fg-muted), var(--fg)); }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .slide { padding: 1rem; }
+            .card-body { padding: 1.25rem; }
+            .card-header { padding: 1rem 1.25rem; }
+            .nav-dots { display: none; }
+            .sub-tabs { flex-wrap: wrap; }
+            .sub-tab { font-size: 12px; padding: 8px 12px; }
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: var(--bg); }
+        ::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 3px; }
+
+        /* Keyframe for hero pulse */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.6; }
+            100% { transform: scale(1.6); opacity: 0; }
+        }
+
+        .pulse-ring {
+            position: absolute;
+            border-radius: 50%;
+            border: 2px solid;
+            animation: pulse-ring 2.5s ease-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        .float-anim {
+            animation: float 4s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body>
+    <!-- Background layers -->
+    <div class="bg-grid"></div>
+    <div class="bg-glow glow-1"></div>
+    <div class="bg-glow glow-2"></div>
+    <div class="bg-glow glow-3"></div>
+
+    <!-- Progress bar -->
+    <div class="progress-bar neutral-mode" id="progressBar" style="width: 0%"></div>
+
+    <!-- Navigation dots -->
+    <nav class="nav-dots" aria-label="Slide navigation">
+        <button class="nav-dot active" data-section="hero" data-label="Overview" aria-label="Go to overview"></button>
+        <button class="nav-dot" data-section="churn" data-label="Churn Prediction" aria-label="Go to churn model"></button>
+        <button class="nav-dot" data-section="seg" data-label="Segmentation" aria-label="Go to segmentation model"></button>
+        <button class="nav-dot" data-section="ibcf" data-label="IBCF Engine" aria-label="Go to IBCF model"></button>
+        <button class="nav-dot" data-section="compare" data-label="Comparison" aria-label="Go to comparison"></button>
+    </nav>
+
+    <!-- ============================== -->
+    <!-- SLIDE 1: HERO / OVERVIEW -->
+    <!-- ============================== -->
+    <section class="slide" id="hero">
+        <div class="slide-inner text-center">
+            <div class="fade-up">
+                <div style="display:inline-flex; gap:8px; margin-bottom:2rem;">
+                    <span class="tag tag-churn"><i class="fas fa-user-slash fa-xs"></i> Churn</span>
+                    <span class="tag tag-seg"><i class="fas fa-layer-group fa-xs"></i> Segmentation</span>
+                    <span class="tag tag-ibcf"><i class="fas fa-cart-shopping fa-xs"></i> IBCF</span>
+                </div>
+            </div>
+            <h1 class="fade-up" style="font-size:clamp(2.5rem,6vw,4.5rem); font-weight:700; line-height:1.1; margin-bottom:1.5rem; letter-spacing:-0.03em;">
+                Three Models.<br>
+                <span style="color:var(--fg-muted); font-weight:300;">One Unified Pipeline.</span>
+            </h1>
+            <p class="fade-up" style="max-width:640px; margin:0 auto 3rem; color:var(--fg-muted); font-size:18px; line-height:1.7;">
+                A deep technical exploration of the Churn Prediction, Customer Segmentation, and Item-Based Collaborative Filtering models powering the inference system.
+            </p>
+            <div class="fade-up" style="display:grid; grid-template-columns:repeat(3,1fr); gap:1.25rem; max-width:800px; margin:0 auto;">
+                <div class="model-card churn" style="cursor:pointer;" onclick="document.getElementById('churn').scrollIntoView({behavior:'smooth'})">
+                    <div class="card-header" style="border-color:rgba(255,107,74,0.15);">
+                        <div style="width:40px;height:40px;border-radius:10px;background:rgba(255,107,74,0.12);display:flex;align-items:center;justify-content:center;margin-bottom:10px;">
+                            <i class="fas fa-user-slash" style="color:var(--accent-churn);"></i>
+                        </div>
+                        <div style="font-weight:600; font-size:16px;">Churn Prediction</div>
+                        <div style="font-size:13px; color:var(--fg-muted); margin-top:4px;">Binary Classification</div>
+                    </div>
+                    <div class="card-body" style="padding:1.25rem;">
+                        <div style="font-family:'JetBrains Mono'; font-size:12px; color:var(--accent-churn);">11 features &middot; 4 algorithms &middot; 3-tier output</div>
+                    </div>
+                </div>
+                <div class="model-card seg" style="cursor:pointer;" onclick="document.getElementById('seg').scrollIntoView({behavior:'smooth'})">
+                    <div class="card-header" style="border-color:rgba(0,212,170,0.15);">
+                        <div style="width:40px;height:40px;border-radius:10px;background:rgba(0,212,170,0.12);display:flex;align-items:center;justify-content:center;margin-bottom:10px;">
+                            <i class="fas fa-layer-group" style="color:var(--accent-seg);"></i>
+                        </div>
+                        <div style="font-weight:600; font-size:16px;">Customer Segmentation</div>
+                        <div style="font-size:13px; color:var(--fg-muted); margin-top:4px;">Unsupervised Clustering</div>
+                    </div>
+                    <div class="card-body" style="padding:1.25rem;">
+                        <div style="font-family:'JetBrains Mono'; font-size:12px; color:var(--accent-seg);">15 features &middot; KMeans+KNN &middot; 3 segments</div>
+                    </div>
+                </div>
+                <div class="model-card ibcf" style="cursor:pointer;" onclick="document.getElementById('ibcf').scrollIntoView({behavior:'smooth'})">
+                    <div class="card-header" style="border-color:rgba(240,192,64,0.15);">
+                        <div style="width:40px;height:40px;border-radius:10px;background:rgba(240,192,64,0.12);display:flex;align-items:center;justify-content:center;margin-bottom:10px;">
+                            <i class="fas fa-cart-shopping" style="color:var(--accent-ibcf);"></i>
+                        </div>
+                        <div style="font-weight:600; font-size:16px;">IBCF Engine</div>
+                        <div style="font-size:13px; color:var(--fg-muted); margin-top:4px;">Collaborative Filtering</div>
+                    </div>
+                    <div class="card-body" style="padding:1.25rem;">
+                        <div style="font-family:'JetBrains Mono'; font-size:12px; color:var(--accent-ibcf);">5 columns &middot; Sparse matrix &middot; Cosine sim</div>
+                    </div>
+                </div>
+            </div>
+            <div class="fade-up" style="margin-top:3rem; color:var(--fg-muted); font-size:14px;">
+                <i class="fas fa-arrow-down" style="animation: float 2s ease-in-out infinite; display:inline-block;"></i>
+                <span style="margin-left:8px;">Scroll to explore each model</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== -->
+    <!-- SLIDE 2: CHURN PREDICTION -->
+    <!-- ============================== -->
+    <section class="slide" id="churn">
+        <div class="slide-inner">
+            <div class="fade-up" style="margin-bottom:2.5rem;">
+                <span class="tag tag-churn" style="margin-bottom:12px;"><i class="fas fa-user-slash fa-xs"></i> Model 1</span>
+                <h2 style="font-size:clamp(2rem,4vw,3rem); font-weight:700; letter-spacing:-0.02em; margin-top:8px;">
+                    Churn Prediction
+                </h2>
+                <p style="color:var(--fg-muted); font-size:16px; margin-top:8px;">Supervised binary classification with threshold-optimized three-tier risk stratification.</p>
+            </div>
+
+            <!-- Sub-tabs -->
+            <div class="sub-tabs fade-up">
+                <button class="sub-tab active-churn" data-model="churn" data-panel="churn-cols">Columns</button>
+                <button class="sub-tab" data-model="churn" data-panel="churn-importance">Why It Matters</button>
+                <button class="sub-tab" data-model="churn" data-panel="churn-tech">Technicalities</button>
+            </div>
+
+            <!-- PANEL: Columns -->
+            <div class="tab-panel active fade-up" id="churn-cols">
+                <div class="model-card churn">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:6px; color:var(--accent-churn);">
+                            <i class="fas fa-database fa-sm" style="margin-right:6px;"></i> Source Columns
+                        </h3>
+                        <p style="font-size:13px; color:var(--fg-muted); margin-bottom:16px;">Extracted from <code class="mono" style="color:var(--accent-churn);">Churn Dataset.csv</code> in the Datasets folder.</p>
+                        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:2rem;">
+                            <span class="col-pill">customer_id</span>
+                            <span class="col-pill">loyalty_member</span>
+                            <span class="col-pill">days_since_last_purchase</span>
+                            <span class="col-pill">browsing_frequency_per_week</span>
+                            <span class="col-pill">satisfaction_score</span>
+                            <span class="col-pill">engagement_score</span>
+                            <span class="col-pill">total_purchases</span>
+                            <span class="col-pill">avg_order_value</span>
+                            <span class="col-pill">website_visits_last_month</span>
+                            <span class="col-pill">email_open_rate</span>
+                            <span class="col-pill">return_rate</span>
+                            <span class="col-pill" style="border-color:var(--accent-churn); color:var(--accent-churn);">churned <span style="font-size:10px; opacity:0.7;">TARGET</span></span>
+                        </div>
+
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:6px; color:var(--accent-churn);">
+                            <i class="fas fa-wand-magic-sparkles fa-sm" style="margin-right:6px;"></i> Feature Engineering Transforms
+                        </h3>
+                        <p style="font-size:13px; color:var(--fg-muted); margin-bottom:16px;">
+                            Two columns are dropped, three new boolean features are engineered, and continuous features are percentile-scaled.
+                        </p>
+                        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                            <span class="col-pill dropped">days_since_last_purchase</span>
+                            <span class="col-pill dropped">engagement_score</span>
+                        </div>
+                        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                            <span class="col-pill engineered">is_recently_active</span>
+                            <span class="col-pill engineered">is_slipping_away</span>
+                            <span class="col-pill engineered">is_happy_lurker</span>
+                        </div>
+                        <div class="code-block">
+<span class="cmt"># Boolean flags derived from median thresholds</span>
+<span class="kw">is_recently_active</span> = (days_since_last_purchase <= median)
+<span class="kw">is_slipping_away</span> = (days > median) & (days <= median * 2)
+<span class="kw">is_happy_lurker</span> = (days > median) & (browsing > median) & (satisfaction >= 8)
+
+<span class="cmt"># Percentile scaling replaces raw continuous values</span>
+X[col + <span class="str">"_percentile"</span>] = X[col].<span class="fn">rank</span>(pct=<span class="kw">True</span>)
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL: Importance -->
+            <div class="tab-panel fade-up" id="churn-importance">
+                <div class="model-card churn">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:20px; color:var(--accent-churn);">
+                            <i class="fas fa-bullseye fa-sm" style="margin-right:6px;"></i> Why Churn Prediction Matters
+                        </h3>
+                        <div class="importance-item">
+                            <div class="importance-num churn">1</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Revenue Protection</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">Acquiring a new customer costs 5–25x more than retaining an existing one. Identifying churners before they leave enables targeted intervention that directly protects the bottom line.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num churn">2</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Three-Tier Risk Stratification</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">Instead of a binary "will churn / won't churn," the model outputs Stable, Low Risk, and High Risk tiers — enabling differentiated retention strategies per risk level rather than one-size-fits-all campaigns.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num churn">3</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Recall-First Threshold Optimization</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">The threshold is explicitly tuned to maintain recall >= 89% while maximizing F1. This means the system errs on the side of flagging more at-risk customers — a false positive costs a discount email, but a false negative costs a customer forever.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num churn">4</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Behavioral Signal Fusion</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">The engineered features like <code class="mono" style="color:var(--accent-churn);">is_happy_lurker</code> capture nuanced behavioral patterns — customers who browse frequently and rate high satisfaction but haven't purchased recently — that raw columns alone would miss entirely.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num churn">5</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Pipeline Integration Point</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">Churn risk feeds into downstream actions: High Risk customers receive re-engagement campaigns, Stable customers receive upsell offers, and the segmentation model can cross-reference risk tiers for richer profiles.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL: Technicalities -->
+            <div class="tab-panel fade-up" id="churn-tech">
+                <div class="model-card churn">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:24px; color:var(--accent-churn);">
+                            <i class="fas fa-gears fa-sm" style="margin-right:6px;"></i> How It's Built — Step by Step
+                        </h3>
+
+                        <div class="tech-step">
+                            <div class="tech-dot churn"><i class="fas fa-1"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Multi-Model Benchmarking</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                Four algorithms compete: Logistic Regression, Random Forest (200 trees, max_depth=5), XGBoost (500 estimators, lr=0.05, early stopping at 20 rounds), and LightGBM. All use <code class="mono" style="color:var(--accent-churn);">class_weight='balanced'</code>.
+                            </div>
+                            <div class="code-block">
+<span class="kw">equilibrium_weight</span> = (active_count / churned_count) ** <span class="num">0.75</span>
+<span class="cmt"># Power 0.75 softens the raw ratio to prevent over-correction</span>
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot churn"><i class="fas fa-2"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Percentile Scaling (Not StandardScaler)</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                Continuous features with >10 unique values are converted to percentiles via <code class="mono" style="color:var(--accent-churn);">rank(pct=True)</code>. This handles outliers gracefully and produces uniform [0,1] distributions without assuming normality.
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot churn"><i class="fas fa-3"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Recall-Constrained Threshold Search</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                Instead of the default 0.5 threshold, the precision-recall curve is scanned for the threshold that maximizes F1 among all thresholds where recall >= 0.89. This guarantees high sensitivity.
+                            </div>
+                            <div class="code-block">
+viable = pr_df[pr_df[<span class="str">'Recall'</span>] >= <span class="num">0.89</span>]
+optimal = viable.<span class="fn">sort_values</span>(<span class="str">'F1_Score'</span>, ascending=<span class="kw">False</span>).<span class="fn">iloc</span>[<span class="num">0</span>]
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot churn"><i class="fas fa-4"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Artifact Serialization</div>
+                            <div style="font-size:14px; color:var(--fg-muted);">
+                                The best model is saved as a single <code class="mono" style="color:var(--accent-churn);">.joblib</code> artifact containing the model object, training columns, optimal threshold, median values for feature engineering, and the pipeline config JSON — everything needed for inference with zero re-training.
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot churn"><i class="fas fa-5"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Three-Tier Inference Stratification</div>
+                            <div style="font-size:14px; color:var(--fg-muted);">
+                                At inference, probabilities are split: <span style="color:var(--accent-seg);">Stable</span> (below optimal threshold), <span style="color:var(--accent-ibcf);">Low Risk</span> (threshold to 80%), <span style="color:var(--accent-churn);">High Risk</span> (>= 80%). Each tier exports to a separate CSV for downstream campaign systems.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== -->
+    <!-- SLIDE 3: CUSTOMER SEGMENTATION -->
+    <!-- ============================== -->
+    <section class="slide" id="seg">
+        <div class="slide-inner">
+            <div class="fade-up" style="margin-bottom:2.5rem;">
+                <span class="tag tag-seg" style="margin-bottom:12px;"><i class="fas fa-layer-group fa-xs"></i> Model 2</span>
+                <h2 style="font-size:clamp(2rem,4vw,3rem); font-weight:700; letter-spacing:-0.02em; margin-top:8px;">
+                    Customer Segmentation
+                </h2>
+                <p style="color:var(--fg-muted); font-size:16px; margin-top:8px;">Unsupervised KMeans clustering with centroid-distance profiling and KNN-based assignment for new customers.</p>
+            </div>
+
+            <div class="sub-tabs fade-up">
+                <button class="sub-tab active-seg" data-model="seg" data-panel="seg-cols">Columns</button>
+                <button class="sub-tab" data-model="seg" data-panel="seg-importance">Why It Matters</button>
+                <button class="sub-tab" data-model="seg" data-panel="seg-tech">Technicalities</button>
+            </div>
+
+            <!-- PANEL: Columns -->
+            <div class="tab-panel active fade-up" id="seg-cols">
+                <div class="model-card seg">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:6px; color:var(--accent-seg);">
+                            <i class="fas fa-database fa-sm" style="margin-right:6px;"></i> Source Columns
+                        </h3>
+                        <p style="font-size:13px; color:var(--fg-muted); margin-bottom:16px;">Extracted from <code class="mono" style="color:var(--accent-seg);">master_synthetic_data.csv</code>, deduplicated by customer_id.</p>
+                        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:1.5rem;">
+                            <span class="col-pill">customer_id</span>
+                            <span class="col-pill">age</span>
+                            <span class="col-pill">gender</span>
+                            <span class="col-pill">annual_income</span>
+                            <span class="col-pill">spending_score</span>
+                            <span class="col-pill">total_purchases</span>
+                            <span class="col-pill">avg_order_value</span>
+                            <span class="col-pill">website_visits_last_month</span>
+                            <span class="col-pill">days_since_last_purchase</span>
+                            <span class="col-pill">email_open_rate</span>
+                            <span class="col-pill">subscription_tier</span>
+                            <span class="col-pill">region</span>
+                            <span class="col-pill">preferred_category</span>
+                            <span class="col-pill">return_rate</span>
+                            <span class="col-pill">loyalty_points</span>
+                        </div>
+
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem;">
+                            <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:16px;">
+                                <div style="font-size:12px; color:var(--accent-seg); font-weight:600; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px;">Categorical (Label Encoded)</div>
+                                <div style="font-family:'JetBrains Mono'; font-size:13px; color:var(--fg-muted); line-height:1.8;">
+                                    gender<br>subscription_tier<br>region<br>preferred_category
+                                </div>
+                            </div>
+                            <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:16px;">
+                                <div style="font-size:12px; color:var(--accent-seg); font-weight:600; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px;">Numeric (StandardScaled)</div>
+                                <div style="font-family:'JetBrains Mono'; font-size:13px; color:var(--fg-muted); line-height:1.8;">
+                                    age<br>annual_income<br>spending_score<br>total_purchases<br>avg_order_value<br>+ 6 more
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL: Importance -->
+            <div class="tab-panel fade-up" id="seg-importance">
+                <div class="model-card seg">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:20px; color:var(--accent-seg);">
+                            <i class="fas fa-bullseye fa-sm" style="margin-right:6px;"></i> Why Segmentation Matters
+                        </h3>
+                        <div class="importance-item">
+                            <div class="importance-num seg">1</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Personalization at Scale</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">Treating all customers identically is the default — and the problem. Segmentation creates actionable groups so marketing, pricing, and product teams can tailor their strategies to each cluster's distinct behavior pattern.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num seg">2</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Cross-Model Synergy</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">When combined with churn risk tiers, segments reveal powerful cross-dimensions: "High-value segment but high churn risk" triggers VIP retention, while "budget segment and stable" triggers upsell nudges. Neither model alone provides this depth.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num seg">3</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Centroid Distance as Confidence Signal</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">Unlike hard cluster labels, the model exports each customer's Euclidean distance to all three centroids. Customers equidistant between two segments are "boundary" cases — they may need manual review or softer treatment, which pure labels would obscure.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num seg">4</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">No Labeled Data Required</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">Unlike churn prediction which needs historical churn labels, segmentation discovers structure in raw behavioral and demographic data. This makes it deployable immediately on any new market or dataset without a labeling phase.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num seg">5</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Real-Time Assignability via KNN</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">The trained KNN classifier means new customers can be assigned to segments instantly without re-running KMeans. This enables real-time segmentation at signup or first purchase — critical for triggered marketing flows.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL: Technicalities -->
+            <div class="tab-panel fade-up" id="seg-tech">
+                <div class="model-card seg">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:24px; color:var(--accent-seg);">
+                            <i class="fas fa-gears fa-sm" style="margin-right:6px;"></i> How It's Built — Step by Step
+                        </h3>
+
+                        <div class="tech-step">
+                            <div class="tech-dot seg"><i class="fas fa-1"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Categorical Encoding</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                All non-numeric columns are LabelEncoded into ordinal integers. This is acceptable for KMeans because StandardScaler normalizes the range afterward, preventing encoded categories from dominating by magnitude alone.
+                            </div>
+                            <div class="code-block">
+<span class="kw">for</span> col <span class="kw">in</span> X_seg.columns:
+    <span class="kw">if not</span> pd.api.types.<span class="fn">is_numeric_dtype</span>(X_seg[col]):
+        le = <span class="fn">LabelEncoder</span>()
+        X_seg[col] = le.<span class="fn">fit_transform</span>(X_seg[col].<span class="fn">astype</span>(<span class="str">str</span>))
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot seg"><i class="fas fa-2"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">StandardScaler Normalization</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                All features (both original numeric and label-encoded categoricals) are scaled to zero mean and unit variance. This is critical because KMeans uses Euclidean distance — unscaled features like <code class="mono" style="color:var(--accent-seg);">annual_income</code> would completely dominate <code class="mono" style="color:var(--accent-seg);">age</code>.
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot seg"><i class="fas fa-3"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">KMeans Clustering (K=3)</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                Three clusters are chosen to balance granularity with interpretability. The model runs <code class="mono" style="color:var(--accent-seg);">n_init=10</code> to avoid local minima. The output is an integer segment label (0, 1, 2) per customer.
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot seg"><i class="fas fa-4"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Centroid Distance Computation</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                <code class="mono" style="color:var(--accent-seg);">kmeans.transform()</code> computes the Euclidean distance from every customer to all three centroids. These distances are exported as <code class="mono" style="color:var(--accent-seg);">Distance_to_Segment_0/1/2</code> — useful for visualizing customer position in the cluster space and identifying boundary cases.
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot seg"><i class="fas fa-5"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">KNN Fallback Classifier</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                A KNN (k=5, Euclidean) is trained on the scaled features against the cluster labels. This provides a fast approximation for assigning new customers without re-fitting KMeans — just scale the new features and call <code class="mono" style="color:var(--accent-seg);">knn.predict()</code>.
+                            </div>
+                            <div class="code-block">
+knn = <span class="fn">KNeighborsClassifier</span>(n_neighbors=<span class="num">5</span>, metric=<span class="str">'euclidean'</span>)
+knn.<span class="fn">fit</span>(X_seg_scaled, segments)
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot seg"><i class="fas fa-6"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">On-the-Fly Training</div>
+                            <div style="font-size:14px; color:var(--fg-muted);">
+                                Unlike churn (pre-trained and loaded), segmentation trains every time the pipeline runs. This ensures segments reflect the latest customer base composition. Artifacts are saved for optional reuse, but the default path retrains from scratch.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== -->
+    <!-- SLIDE 4: IBCF ENGINE -->
+    <!-- ============================== -->
+    <section class="slide" id="ibcf">
+        <div class="slide-inner">
+            <div class="fade-up" style="margin-bottom:2.5rem;">
+                <span class="tag tag-ibcf" style="margin-bottom:12px;"><i class="fas fa-cart-shopping fa-xs"></i> Model 3</span>
+                <h2 style="font-size:clamp(2rem,4vw,3rem); font-weight:700; letter-spacing:-0.02em; margin-top:8px;">
+                    IBCF Engine
+                </h2>
+                <p style="color:var(--fg-muted); font-size:16px; margin-top:8px;">Item-Based Collaborative Filtering with weighted interaction scoring, exponential time decay, and sparse cosine similarity.</p>
+            </div>
+
+            <div class="sub-tabs fade-up">
+                <button class="sub-tab active-ibcf" data-model="ibcf" data-panel="ibcf-cols">Columns</button>
+                <button class="sub-tab" data-model="ibcf" data-panel="ibcf-importance">Why It Matters</button>
+                <button class="sub-tab" data-model="ibcf" data-panel="ibcf-tech">Technicalities</button>
+            </div>
+
+            <!-- PANEL: Columns -->
+            <div class="tab-panel active fade-up" id="ibcf-cols">
+                <div class="model-card ibcf">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:6px; color:var(--accent-ibcf);">
+                            <i class="fas fa-database fa-sm" style="margin-right:6px;"></i> Source Columns
+                        </h3>
+                        <p style="font-size:13px; color:var(--fg-muted); margin-bottom:16px;">Extracted from <code class="mono" style="color:var(--accent-ibcf);">master_synthetic_data.csv</code>, renamed for the engine's interface.</p>
+                        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:2rem;">
+                            <span class="col-pill">customer_id <span style="font-size:10px; opacity:0.5;">→ user_id</span></span>
+                            <span class="col-pill">item_id</span>
+                            <span class="col-pill">rating</span>
+                            <span class="col-pill">interaction_type</span>
+                            <span class="col-pill">timestamp</span>
+                        </div>
+
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem;">
+                            <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:16px;">
+                                <div style="font-size:12px; color:var(--accent-ibcf); font-weight:600; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:10px;">Interaction Type Weights</div>
+                                <div style="display:flex; flex-direction:column; gap:8px;">
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <div style="width:60px; text-align:right; font-family:'JetBrains Mono'; font-size:13px; color:var(--fg-muted);">view</div>
+                                        <div style="flex:1; height:8px; background:var(--border); border-radius:4px; overflow:hidden;">
+                                            <div style="width:20%; height:100%; background:var(--accent-ibcf); border-radius:4px;"></div>
+                                        </div>
+                                        <div style="font-family:'JetBrains Mono'; font-size:13px; color:var(--accent-ibcf); width:30px;">1.0</div>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <div style="width:60px; text-align:right; font-family:'JetBrains Mono'; font-size:13px; color:var(--fg-muted);">add_to_cart</div>
+                                        <div style="flex:1; height:8px; background:var(--border); border-radius:4px; overflow:hidden;">
+                                            <div style="width:60%; height:100%; background:var(--accent-ibcf); border-radius:4px;"></div>
+                                        </div>
+                                        <div style="font-family:'JetBrains Mono'; font-size:13px; color:var(--accent-ibcf); width:30px;">3.0</div>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <div style="width:60px; text-align:right; font-family:'JetBrains Mono'; font-size:13px; color:var(--fg-muted);">purchase</div>
+                                        <div style="flex:1; height:8px; background:var(--border); border-radius:4px; overflow:hidden;">
+                                            <div style="width:100%; height:100%; background:var(--accent-ibcf); border-radius:4px;"></div>
+                                        </div>
+                                        <div style="font-family:'JetBrains Mono'; font-size:13px; color:var(--accent-ibcf); width:30px;">5.0</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:16px;">
+                                <div style="font-size:12px; color:var(--accent-ibcf); font-weight:600; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:10px;">Score Formula</div>
+                                <div style="font-family:'JetBrains Mono'; font-size:13px; color:var(--fg); line-height:2;">
+                                    score = rating<br>
+                                    &nbsp;&nbsp;&times; interaction_weight<br>
+                                    &nbsp;&nbsp;&times; exp(-&lambda; &times; days_ago)<br>
+                                    <br>
+                                    <span style="color:var(--fg-muted);">where &lambda; = 0.005</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL: Importance -->
+            <div class="tab-panel fade-up" id="ibcf-importance">
+                <div class="model-card ibcf">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:20px; color:var(--accent-ibcf);">
+                            <i class="fas fa-bullseye fa-sm" style="margin-right:6px;"></i> Why IBCF Matters
+                        </h3>
+                        <div class="importance-item">
+                            <div class="importance-num ibcf">1</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Item-Level Relationships, Not User-Level</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">Unlike user-based CF, IBCF computes item-to-item similarity. This means "Customers who bought X also bought Y" — a relationship that's stable, pre-computable, and doesn't change when a new user arrives. The similarity matrix is built once and serves all users.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num ibcf">2</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Multi-Signal Interaction Weighting</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">A simple rating ignores the rich interaction hierarchy: viewing an item is a weak signal, adding to cart is moderate, purchasing is strong. The 1:3:5 weighting scheme ensures the similarity matrix reflects actual buying intent, not just browsing noise.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num ibcf">3</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Temporal Decay Prevents Stale Signals</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">A purchase from 2 years ago shouldn't influence recommendations as strongly as one from last week. The exponential decay (λ=0.005) naturally fades old interactions: a 100-day-old event retains ~60% weight, while a 500-day-old event retains only ~8%.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num ibcf">4</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Cold Start Resilience</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">New users with zero history still receive recommendations — the system can fall back to popular items or segment-level baselines. New items need only a few interactions to start appearing in similarity lists since cosine similarity works on the item vector, not user count.</div>
+                            </div>
+                        </div>
+                        <div class="importance-item">
+                            <div class="importance-num ibcf">5</div>
+                            <div>
+                                <div style="font-weight:600; font-size:15px; margin-bottom:4px;">Catalog-Wide "Also Bought" Generation</div>
+                                <div style="font-size:14px; color:var(--fg-muted);">The pipeline generates top-10 similar items for every item in the entire catalog, exported as a JSON mapping. This powers product page "You might also like" widgets, email recommendation blocks, and cross-sell modules — all from a single pre-computed file.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL: Technicalities -->
+            <div class="tab-panel fade-up" id="ibcf-tech">
+                <div class="model-card ibcf">
+                    <div class="card-body">
+                        <h3 style="font-size:15px; font-weight:600; margin-bottom:24px; color:var(--accent-ibcf);">
+                            <i class="fas fa-gears fa-sm" style="margin-right:6px;"></i> How It's Built — Step by Step
+                        </h3>
+
+                        <div class="tech-step">
+                            <div class="tech-dot ibcf"><i class="fas fa-1"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">User/Item Index Mapping</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                Raw string IDs are LabelEncoded into contiguous integer indices (u_idx, i_idx). This is required for matrix construction — sparse matrices need integer-indexed rows and columns, not arbitrary string keys.
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot ibcf"><i class="fas fa-2"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Weighted Score Computation</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                Each user-item interaction receives a composite score combining explicit rating, interaction type weight, and exponential time decay. Interactions are then aggregated (summed) per unique user-item pair.
+                            </div>
+                            <div class="code-block">
+d[<span class="str">"score"</span>] = rating &times; int_w &times; <span class="fn">exp</span>(-<span class="num">0.005</span> &times; days_ago)
+agg = d.<span class="fn">groupby</span>([<span class="str">"u_idx"</span>, <span class="str">"i_idx"</span>])[<span class="str">"score"</span>].<span class="fn">sum</span>()
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot ibcf"><i class="fas fa-3"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">User-Mean Centering</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                Each score is centered by subtracting the user's mean score. This removes user-level bias (some users rate everything high, others low) so similarity reflects item-item patterns, not user-level generosity.
+                            </div>
+                            <div class="code-block">
+means = agg.<span class="fn">groupby</span>(<span class="str">"u_idx"</span>)[<span class="str">"score"</span>].<span class="fn">transform</span>(<span class="str">"mean"</span>)
+agg[<span class="str">"score_c"</span>] = agg[<span class="str">"score"</span>] - means
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot ibcf"><i class="fas fa-4"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Sparse CSR Matrix Construction</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                The centered scores are stored in a CSR (Compressed Sparse Row) matrix of shape (n_users, n_items). This is memory-efficient — most user-item pairs have no interaction, so storing only non-zero entries saves massive space compared to a dense array.
+                            </div>
+                            <div class="code-block">
+mat = <span class="fn">csr_matrix</span>(
+    (scores, (u_idx, i_idx)),
+    shape=(n_users, n_items)
+)
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot ibcf"><i class="fas fa-5"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Item-Item Cosine Similarity</div>
+                            <div style="font-size:14px; color:var(--fg-muted); margin-bottom:8px;">
+                                The matrix is transposed to get items as rows, then cosine similarity is computed between all item pairs. The result is min-max normalized to [0,1], the diagonal (self-similarity) is zeroed, and negative values are clipped to 0.
+                            </div>
+                            <div class="code-block">
+S = <span class="fn">cosine_similarity</span>(mat.T.<span class="fn">tocsr</span>())  <span class="cmt"># (n_items, n_items)</span>
+S = (S - S.<span class="fn">min</span>()) / (S.<span class="fn">max</span>() - S.<span class="fn">min</span>() + <span class="num">1e-9</span>)
+np.<span class="fn">fill_diagonal</span>(S, <span class="num">0.0</span>)
+S = np.<span class="fn">clip</span>(S, <span class="num">0.0</span>, <span class="num">1.0</span>)
+                            </div>
+                        </div>
+
+                        <div class="tech-step">
+                            <div class="tech-dot ibcf"><i class="fas fa-6"></i></div>
+                            <div style="font-weight:600; font-size:15px; margin-bottom:6px;">Top-N Similar Item Retrieval</div>
+                            <div style="font-size:14px; color:var(--fg-muted);">
+                                For each item, the top N indices by similarity score are selected via argsort. The engine maps these back to original item IDs and exports as JSON: <code class="mono" style="color:var(--accent-ibcf);">{item_id: [{item_id, similarity}, ...]}</code>. K=20 controls internal candidate pool; N=10 is the final output count.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== -->
+    <!-- SLIDE 5: COMPARISON -->
+    <!-- ============================== -->
+    <section class="slide" id="compare">
+        <div class="slide-inner">
+            <div class="fade-up" style="margin-bottom:2.5rem;">
+                <h2 style="font-size:clamp(2rem,4vw,3rem); font-weight:700; letter-spacing:-0.02em;">
+                    Side-by-Side Comparison
+                </h2>
+                <p style="color:var(--fg-muted); font-size:16px; margin-top:8px;">How the three models differ in every dimension.</p>
+            </div>
+
+            <div class="fade-up" style="overflow-x:auto;">
+                <table class="compare-table">
+                    <thead>
+                        <tr>
+                            <th style="width:18%;">Dimension</th>
+                            <th style="width:27%; color:var(--accent-churn);">Churn Prediction</th>
+                            <th style="width:27%; color:var(--accent-seg);">Segmentation</th>
+                            <th style="width:27%; color:var(--accent-ibcf);">IBCF Engine</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td style="font-weight:600;">Paradigm</td>
+                            <td>Supervised Classification</td>
+                            <td>Unsupervised Clustering</td>
+                            <td>Memory-Based CF</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Algorithm</td>
+                            <td>Best of LR, RF, XGBoost, LightGBM</td>
+                            <td>KMeans (K=3) + KNN fallback</td>
+                            <td>Cosine Similarity on sparse matrix</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Input Columns</td>
+                            <td>11 source + 3 engineered</td>
+                            <td>15 features (4 categorical)</td>
+                            <td>5 (user, item, rating, type, time)</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Target Variable</td>
+                            <td><code class="mono" style="color:var(--accent-churn);">churned</code> (binary)</td>
+                            <td>None (unsupervised)</td>
+                            <td>None (similarity matrix)</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Scaling Method</td>
+                            <td>Percentile rank scaling</td>
+                            <td>StandardScaler (z-score)</td>
+                            <td>User-mean centering</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Output Format</td>
+                            <td>3 CSVs (stable/low/high risk)</td>
+                            <td>1 CSV (segment + 3 distances)</td>
+                            <td>1 JSON (item → similar items)</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Training Mode</td>
+                            <td>Pre-trained, loaded via joblib</td>
+                            <td>On-the-fly (every pipeline run)</td>
+                            <td>On-the-fly (every pipeline run)</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Class Imbalance</td>
+                            <td>Equilibrium weight (ratio^0.75)</td>
+                            <td>N/A</td>
+                            <td>N/A</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Threshold Tuning</td>
+                            <td>F1-max with recall >= 0.89</td>
+                            <td>N/A (fixed K=3)</td>
+                            <td>Top-N selection (N=10)</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Temporal Aspect</td>
+                            <td>None (snapshot features)</td>
+                            <td>None (current state)</td>
+                            <td>Exponential time decay (λ=0.005)</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">Sparse Matrix</td>
+                            <td>No</td>
+                            <td>No</td>
+                            <td>Yes (CSR format)</td>
+                        </tr>
+                        <tr>
+                            <td style="font-weight:600;">New Data Handling</td>
+                            <td>Scale + predict with saved threshold</td>
+                            <td>KNN predict (no re-fit needed)</td>
+                            <td>Lookup in pre-computed similarity</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="fade-up" style="margin-top:2.5rem;">
+                <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:1rem;">
+                    <div style="background:var(--bg-card); border:1px solid rgba(255,107,74,0.2); border-radius:12px; padding:20px; text-align:center;">
+                        <div style="font-size:32px; font-weight:700; color:var(--accent-churn); font-family:'JetBrains Mono';">3</div>
+                        <div style="font-size:13px; color:var(--fg-muted); margin-top:4px;">Risk Tiers Exported</div>
+                    </div>
+                    <div style="background:var(--bg-card); border:1px solid rgba(0,212,170,0.2); border-radius:12px; padding:20px; text-align:center;">
+                        <div style="font-size:32px; font-weight:700; color:var(--accent-seg); font-family:'JetBrains Mono';">4</div>
+                        <div style="font-size:13px; color:var(--fg-muted); margin-top:4px;">Distance Metrics per Customer</div>
+                    </div>
+                    <div style="background:var(--bg-card); border:1px solid rgba(240,192,64,0.2); border-radius:12px; padding:20px; text-align:center;">
+                        <div style="font-size:32px; font-weight:700; color:var(--accent-ibcf); font-family:'JetBrains Mono';">10</div>
+                        <div style="font-size:13px; color:var(--fg-muted); margin-top:4px;">Similar Items per Product</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="fade-up" style="margin-top:2.5rem; text-align:center; color:var(--fg-muted); font-size:14px; padding:2rem 0;">
+                <div style="width:60px; height:1px; background:var(--border); margin:0 auto 1.5rem;"></div>
+                All three models execute in a single unified pipeline — <code class="mono" style="color:var(--fg);">run_all_models.py</code> — producing five output files in the Models Results directory.
+            </div>
+        </div>
+    </section>
+
+    <script>
+        // ============================================================
+        // Intersection Observer for fade-up animations
+        // ============================================================
+        const fadeEls = document.querySelectorAll('.fade-up');
+        const fadeObserver = new IntersectionObserver((entries) => {
+            entries.forEach((entry, i) => {
+                if (entry.isIntersecting) {
+                    // Stagger children slightly
+                    setTimeout(() => {
+                        entry.target.classList.add('visible');
+                    }, i * 80);
+                    fadeObserver.unobserve(entry.target);
+                }
+            });
+        }, { threshold: 0.1 });
+        fadeEls.forEach(el => fadeObserver.observe(el));
+
+        // ============================================================
+        // Sub-tab switching
+        // ============================================================
+        document.querySelectorAll('.sub-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                const model = tab.dataset.model;
+                const panelId = tab.dataset.panel;
+
+                // Deactivate all tabs in this group
+                tab.parentElement.querySelectorAll('.sub-tab').forEach(t => {
+                    t.className = 'sub-tab';
+                });
+
+                // Activate clicked tab
+                const activeClass = `active-${model}`;
+                tab.classList.add(activeClass);
+
+                // Show correct panel, hide others
+                const slide = tab.closest('.slide');
+                slide.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+                document.getElementById(panelId).classList.add('active');
+
+                // Re-trigger fade for panel content
+                const panel = document.getElementById(panelId);
+                panel.querySelectorAll('.fade-up').forEach(el => {
+                    el.classList.remove('visible');
+                    requestAnimationFrame(() => {
+                        requestAnimationFrame(() => el.classList.add('visible'));
+                    });
+                });
+            });
+        });
+
+        // ============================================================
+        // Nav dots — scroll to section & highlight active
+        // ============================================================
+        const sections = ['hero', 'churn', 'seg', 'ibcf', 'compare'];
+        const dots = document.querySelectorAll('.nav-dot');
+
+        dots.forEach(dot => {
+            dot.addEventListener('click', () => {
+                const target = document.getElementById(dot.dataset.section);
+                if (target) target.scrollIntoView({ behavior: 'smooth' });
+            });
+        });
+
+        // Active dot tracking
+        const sectionObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    dots.forEach(d => d.classList.remove('active'));
+                    const activeDot = document.querySelector(`.nav-dot[data-section="${entry.target.id}"]`);
+                    if (activeDot) activeDot.classList.add('active');
+                }
+            });
+        }, { threshold: 0.4 });
+
+        sections.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) sectionObserver.observe(el);
+        });
+
+        // ============================================================
+        // Progress bar & background glow shift
+        // ============================================================
+        const progressBar = document.getElementById('progressBar');
+        const glow1 = document.querySelector('.glow-1');
+        const glow2 = document.querySelector('.glow-2');
+        const glow3 = document.querySelector('.glow-3');
+
+        function updateProgress() {
+            const scrollTop = window.scrollY;
+            const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+            const pct = Math.min(100, (scrollTop / docHeight) * 100);
+            progressBar.style.width = pct + '%';
+
+            // Determine which section is most visible
+            let currentSection = 'hero';
+            sections.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    const rect = el.getBoundingClientRect();
+                    if (rect.top < window.innerHeight * 0.5) {
+                        currentSection = id;
+                    }
+                }
+            });
+
+            // Update progress bar color
+            progressBar.className = 'progress-bar';
+            if (currentSection === 'churn') progressBar.classList.add('churn-mode');
+            else if (currentSection === 'seg') progressBar.classList.add('seg-mode');
+            else if (currentSection === 'ibcf') progressBar.classList.add('ibcf-mode');
+            else progressBar.classList.add('neutral-mode');
+
+            // Shift glow positions based on section
+            if (currentSection === 'churn') {
+                glow1.style.opacity = '0.12';
+                glow2.style.opacity = '0.04';
+                glow3.style.opacity = '0.02';
+            } else if (currentSection === 'seg') {
+                glow1.style.opacity = '0.04';
+                glow2.style.opacity = '0.12';
+                glow3.style.opacity = '0.02';
+            } else if (currentSection === 'ibcf') {
+                glow1.style.opacity = '0.04';
+                glow2.style.opacity = '0.04';
+                glow3.style.opacity = '0.1';
+            } else {
+                glow1.style.opacity = '0.08';
+                glow2.style.opacity = '0.08';
+                glow3.style.opacity = '0.04';
+            }
+
+            requestAnimationFrame(updateProgress);
+        }
+
+        updateProgress();
+
+        // ============================================================
+        // Floating particles
+        // ============================================================
+        const particleColors = ['var(--accent-churn)', 'var(--accent-seg)', 'var(--accent-ibcf)'];
+
+        function createParticle() {
+            const p = document.createElement('div');
+            p.className = 'particle';
+            const color = particleColors[Math.floor(Math.random() * particleColors.length)];
+            p.style.background = color;
+            p.style.left = Math.random() * 100 + 'vw';
+            p.style.top = Math.random() * 100 + 'vh';
+            const size = 2 + Math.random() * 2;
+            p.style.width = size + 'px';
+            p.style.height = size + 'px';
+
+            const duration = 15 + Math.random() * 25;
+            const xDrift = -30 + Math.random() * 60;
+            const yDrift = -80 - Math.random() * 120;
+
+            p.animate([
+                { transform: 'translate(0, 0)', opacity: 0 },
+                { opacity: 0.3, offset: 0.1 },
+                { opacity: 0.3, offset: 0.7 },
+                { transform: `translate(${xDrift}px, ${yDrift}px)`, opacity: 0 }
+            ], {
+                duration: duration * 1000,
+                easing: 'linear'
+            }).onfinish = () => {
+                p.remove();
+            };
+
+            document.body.appendChild(p);
+        }
+
+        // Spawn particles periodically
+        setInterval(createParticle, 800);
+        // Initial batch
+        for (let i = 0; i < 8; i++) {
+            setTimeout(createParticle, i * 200);
+        }
+
+        // ============================================================
+        // Keyboard navigation
+        // ============================================================
+        let currentSlide = 0;
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+                e.preventDefault();
+                currentSlide = Math.min(currentSlide + 1, sections.length - 1);
+                document.getElementById(sections[currentSlide]).scrollIntoView({ behavior: 'smooth' });
+            } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+                e.preventDefault();
+                currentSlide = Math.max(currentSlide - 1, 0);
+                document.getElementById(sections[currentSlide]).scrollIntoView({ behavior: 'smooth' });
+            }
+        });
+
+        // Sync keyboard slide index with scroll position
+        const slideSyncObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    currentSlide = sections.indexOf(entry.target.id);
+                }
+            });
+        }, { threshold: 0.5 });
+        sections.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) slideSyncObserver.observe(el);
+        });
+    </script>
+</body>
+</html>
